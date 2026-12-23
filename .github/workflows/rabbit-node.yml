@@ -1,0 +1,44 @@
+name: Rabbit node
+# Generic workflow only. Node-specific values live in GitHub Environment
+# secrets and are fetched from Rabbit Server after WireGuard is up.
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: GitHub Environment containing this runner bootstrap
+        required: true
+        type: string
+      runner_id:
+        description: Unique Rabbit runner id
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  rabbit-node:
+    environment: ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Start Rabbit node
+        env:
+          RABBIT_WG_CONFIG: ${{ secrets.RABBIT_WG_CONFIG }}
+          RABBIT_BOOTSTRAP_URL: ${{ secrets.RABBIT_BOOTSTRAP_URL }}
+          RABBIT_BOOTSTRAP_TOKEN: ${{ secrets.RABBIT_BOOTSTRAP_TOKEN }}
+          RABBIT_RUNNER_ID: ${{ inputs.runner_id }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq wireguard-tools curl
+          umask 077
+          printf '%s\n' "$RABBIT_WG_CONFIG" > "$RUNNER_TEMP/wg0.conf"
+          sudo install -m 600 "$RUNNER_TEMP/wg0.conf" /etc/wireguard/wg0.conf
+          sudo wg-quick up wg0
+          curl -fsSL -H "x-cairn-dispatcher-token: $RABBIT_BOOTSTRAP_TOKEN"             "$RABBIT_BOOTSTRAP_URL/internal/node-bootstrap/$RABBIT_RUNNER_ID/script"             -o "$RUNNER_TEMP/rabbit-bootstrap.sh"
+          chmod +x "$RUNNER_TEMP/rabbit-bootstrap.sh"
+          sudo env PATH="$PATH" RABBIT_BOOTSTRAP_URL="$RABBIT_BOOTSTRAP_URL"             RABBIT_BOOTSTRAP_TOKEN="$RABBIT_BOOTSTRAP_TOKEN"             RABBIT_RUNNER_ID="$RABBIT_RUNNER_ID"             RUNNER_TEMP="$RUNNER_TEMP"             bash "$RUNNER_TEMP/rabbit-bootstrap.sh"
+      - name: Clean up
+        if: always()
+        run: |
+          sudo timeout 20s umount /workspace 2>/dev/null || sudo umount -l /workspace 2>/dev/null || true
+          sudo timeout 15s wg-quick down wg0 2>/dev/null || true
