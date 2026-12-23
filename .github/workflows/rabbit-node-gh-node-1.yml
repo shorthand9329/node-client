@@ -74,5 +74,5 @@ jobs:
       - name: Clean up
         if: always()
         run: |
-          sudo umount /workspace 2>/dev/null || true
-          sudo wg-quick down wg0 2>/dev/null || true
+          sudo timeout 20s umount /workspace 2>/dev/null || sudo umount -l /workspace 2>/dev/null || true
+          sudo timeout 15s wg-quick down wg0 2>/dev/null || true
